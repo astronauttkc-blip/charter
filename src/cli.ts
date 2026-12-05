@@ -409,7 +409,7 @@ function parseMicroBigInt(raw: unknown): bigint {
 }
 
 function formatBpsRate(bps: number): string {
-  const pct = (bps / 100).toFixed(2).replace(/.?0+$/, "");
+  const pct = (bps / 100).toFixed(2).replace(/\.?0+$/, "");
   return `${pct}% (${bps} bps)`;
 }
 

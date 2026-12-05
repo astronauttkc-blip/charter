@@ -334,3 +334,48 @@ test("referral rejects malformed address with exit 1 before any request", async 
   assert.equal(door.calls.length, 0);
   assert.ok(r.err.includes("invalid referral address"));
 });
+
+test("referral formats 1050 bps as 10.5% and 1000 bps as 10%", async () => {
+  const addr = "0x3333333333333333333333333333333333333333";
+  const door = fakeDoor({});
+  door.client.get = async (path: string) => {
+    if (path === `/v1/referrals/${addr}`) {
+      return {
+        status: 200,
+        body: {
+          address: addr,
+          bps: 1050,
+          hours: 1,
+          earned: "1000000",
+          paid: "0",
+          owed: "1000000",
+          held: false,
+          payouts: [],
+        },
+      };
+    }
+    return { status: 404, body: { error: "not_found" } };
+  };
+
+  const r1050 = await cli(["referral", addr, "--door", "https://door.example"], {}, door);
+  assert.equal(r1050.code, 0);
+  assert.ok(r1050.out.includes("10.5% (1050 bps)"));
+
+  const door1000 = fakeDoor({});
+  door1000.client.get = async () => ({
+    status: 200,
+    body: {
+      address: addr,
+      bps: 1000,
+      hours: 1,
+      earned: "1000000",
+      paid: "0",
+      owed: "1000000",
+      held: false,
+      payouts: [],
+    },
+  });
+  const r1000 = await cli(["referral", addr, "--door", "https://door.example"], {}, door1000);
+  assert.equal(r1000.code, 0);
+  assert.ok(r1000.out.includes("10% (1000 bps)"));
+});
