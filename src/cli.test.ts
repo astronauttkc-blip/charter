@@ -262,3 +262,75 @@ test('with no CHARTER_MAX_TICK the cap is 0.02 USDC: rent pays up to 20000 a tic
     { CHARTER_KEY_FILE: keyFile() }, door, clock);
   assert.equal(door.built[0]!.maxTickMicro, 20_000n);
 });
+
+// --- referral command tests ---
+test("referral prints formatted USDC earnings, held status, and payouts", async () => {
+  const addr = "0x1111111111111111111111111111111111111111";
+  const txHash = "0x" + "ab".repeat(32);
+  const door = fakeDoor({});
+  door.client.get = async (path: string) => {
+    door.calls.push(`GET ${path}`);
+    if (path === `/v1/referrals/${addr}`) {
+      return {
+        status: 200,
+        body: {
+          address: addr,
+          bps: 1000,
+          hours: 5,
+          earned: "1500000",
+          paid: "1000000",
+          owed: "500000",
+          held: true,
+          payouts: [{ amount: "1000000", tx: txHash, at: 1_700_000_000_000 }],
+        },
+      };
+    }
+    return { status: 404, body: { error: "not_found" } };
+  };
+
+  const r = await cli(["referral", addr, "--door", "https://door.example"], {}, door);
+  assert.equal(r.code, 0);
+  assert.deepEqual(door.calls, [`GET /v1/referrals/${addr}`]);
+  assert.ok(r.out.includes("10% (1000 bps)"));
+  assert.ok(r.out.includes("hours: 5"));
+  assert.ok(r.out.includes("earned: 1.5 USDC"));
+  assert.ok(r.out.includes("paid: 1 USDC"));
+  assert.ok(r.out.includes("owed: 0.5 USDC"));
+  assert.ok(r.out.includes("held: yes"));
+  assert.ok(r.out.includes(txHash));
+});
+
+test("referral --json prints raw door response and normal address prints zeros", async () => {
+  const addr = "0x2222222222222222222222222222222222222222";
+  const payload = {
+    address: addr,
+    bps: 0,
+    hours: 0,
+    earned: "0",
+    paid: "0",
+    owed: "0",
+    held: false,
+    payouts: [],
+  };
+  const door = fakeDoor({});
+  door.client.get = async () => ({ status: 200, body: payload });
+
+  const jsonRes = await cli(["referral", addr, "--json"], {}, door);
+  assert.equal(jsonRes.code, 0);
+  assert.equal(jsonRes.out, JSON.stringify(payload));
+
+  const plainRes = await cli(["referral", addr], {}, door);
+  assert.equal(plainRes.code, 0);
+  assert.ok(plainRes.out.includes("earned: 0 USDC"));
+  assert.ok(plainRes.out.includes("owed: 0 USDC"));
+  assert.ok(plainRes.out.includes("held: no"));
+  assert.ok(plainRes.out.includes("payouts: none"));
+});
+
+test("referral rejects malformed address with exit 1 before any request", async () => {
+  const door = fakeDoor({});
+  const r = await cli(["referral", "not-an-address"], {}, door);
+  assert.equal(r.code, 1);
+  assert.equal(door.calls.length, 0);
+  assert.ok(r.err.includes("invalid referral address"));
+});
